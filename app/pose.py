@@ -1,11 +1,21 @@
+import os
+import urllib.request
 import cv2
 import mediapipe as mp
 import numpy as np
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 
+MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+    "pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task"
+)
+
 
 def extract_pose(video_path: str, model_path: str = "pose_landmarker_heavy.task"):
+    if not os.path.exists(model_path):
+        urllib.request.urlretrieve(MODEL_URL, model_path)
+
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         raise FileNotFoundError(f"Video open nahi ho paayi: {video_path}")
