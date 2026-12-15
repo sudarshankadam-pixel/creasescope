@@ -1,7 +1,5 @@
 services:
   - type: web
     name: creasescope
-    runtime: python
-    buildCommand: apt-get update && apt-get install -y libgles2-mesa-dev libgl1 && pip install -r requirements.txt
-    startCommand: uvicorn api:app --host 0.0.0.0 --port $PORT
+    runtime: docker
     plan: free
