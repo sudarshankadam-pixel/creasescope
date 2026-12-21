@@ -1,0 +1,14 @@
+ankle_width_ratio:
+  target: 1.35
+  tolerance: 0.25
+
+shoulder_tilt_deg:
+  target: 0.0
+  tolerance: 8.0
+
+neck_offset_ratio:
+  target: 0.0
+  tolerance: 0.20
+
+spine_lean_deg:
+  max_allowed: 18.0
