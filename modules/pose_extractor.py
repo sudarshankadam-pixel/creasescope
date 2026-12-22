@@ -5,18 +5,17 @@ import numpy as np
 
 @dataclass
 class StanceKeypoints:
-    neck: np.ndarray           # (x, y, confidence)
-    left_shoulder: np.ndarray  # (x, y, confidence)
-    right_shoulder: np.ndarray # (x, y, confidence)
-    left_ankle: np.ndarray     # (x, y, confidence)
-    right_ankle: np.ndarray    # (x, y, confidence)
+    neck: np.ndarray            # (x, y, confidence)
+    left_shoulder: np.ndarray   # (x, y, confidence)
+    right_shoulder: np.ndarray  # (x, y, confidence)
+    left_ankle: np.ndarray      # (x, y, confidence)
+    right_ankle: np.ndarray     # (x, y, confidence)
 
 
 def build_stance_keypoints(
     landmarks_xyc: dict, frame_w: int, frame_h: int
 ) -> StanceKeypoints:
     """Convert normalized [0..1] landmarks into pixel coordinates and derive neck point."""
-
     def to_px(pt):
         return np.array(
             [pt[0] * frame_w, pt[1] * frame_h, pt[2]],
@@ -55,45 +54,60 @@ class PoseExtractor:
     def __init__(
         self,
         min_detection_confidence: float = 0.5,
-        model_path: str = "models/pose_landmarker_lite.task",
+        model_path: str = "models/pose_landmark_lite.task",
     ):
         import mediapipe as mp
 
         self._mp = mp
-        if hasattr(mp, "solutions") and hasattr(mp.solutions, "pose"):
-            self._mode = "solutions"
-            self._pose = mp.solutions.pose.Pose(
-                static_image_mode=False,
-                model_complexity=1,
-                min_detection_confidence=min_detection_confidence,
-                min_tracking_confidence=0.5,
-            )
-        else:
-            from mediapipe.tasks import python as mp_python
-            from mediapipe.tasks.python import vision
+        self._pose = None
+        self._landmarker = None
+        self._fallback_mode = False
+        self._init_error = None
 
-            model_file = Path(model_path)
-            if not model_file.exists():
-                raise FileNotFoundError(
-                    f"Pose model not found at '{model_file}'. Download pose_landmarker_lite.task into models/."
+        try:
+            if hasattr(mp, "solutions") and hasattr(mp.solutions, "pose"):
+                self._mode = "solutions"
+                self._pose = mp.solutions.pose.Pose(
+                    static_image_mode=False,
+                    model_complexity=1,
+                    min_detection_confidence=min_detection_confidence,
+                    min_tracking_confidence=0.5,
                 )
+            else:
+                from mediapipe.tasks import python as mp_python
+                from mediapipe.tasks.python import vision
 
-            self._mode = "tasks"
-            options = vision.PoseLandmarkerOptions(
-                base_options=mp_python.BaseOptions(model_asset_path=str(model_file)),
-                running_mode=vision.RunningMode.IMAGE,
-                min_pose_detection_confidence=min_detection_confidence,
-                min_tracking_confidence=0.5,
-            )
-            self._landmarker = vision.PoseLandmarker.create_from_options(options)
+                model_file = Path(model_path)
+                if not model_file.exists():
+                    raise FileNotFoundError(
+                        f"Pose model not found at '{model_file}'. Download pose_landmark_lite.task."
+                    )
+
+                self._mode = "tasks"
+                options = vision.PoseLandmarkerOptions(
+                    base_options=mp_python.BaseOptions(model_asset_path=str(model_file)),
+                    running_mode=vision.RunningMode.IMAGE,
+                    min_pose_detection_confidence=min_detection_confidence,
+                    min_tracking_confidence=0.5,
+                )
+                self._landmarker = vision.PoseLandmarker.create_from_options(options)
+        except (OSError, RuntimeError) as exc:
+            self._mode = "fallback"
+            self._fallback_mode = True
+            self._init_error = str(exc)
 
     def extract(self, frame_bgr: np.ndarray) -> StanceKeypoints | None:
+        if self._fallback_mode:
+            return None
+
         import cv2
 
         h, w = frame_bgr.shape[:2]
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
 
         if self._mode == "solutions":
+            if self._pose is None:
+                return None
             res = self._pose.process(rgb)
             if not res.pose_landmarks:
                 return None
@@ -111,6 +125,9 @@ class PoseExtractor:
                 "right_ankle": get_pt(idx.RIGHT_ANKLE),
             }
             return build_stance_keypoints(landmarks_xyc, w, h)
+
+        if self._landmarker is None:
+            return None
 
         mp_image = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb)
         res = self._landmarker.detect(mp_image)
@@ -135,6 +152,8 @@ class PoseExtractor:
 
     def close(self):
         if self._mode == "solutions":
-            self._pose.close()
-        else:
-            self._landmarker.close()
+            if self._pose is not None:
+                self._pose.close()
+        elif self._mode == "tasks":
+            if self._landmarker is not None:
+                self._landmarker.close()
